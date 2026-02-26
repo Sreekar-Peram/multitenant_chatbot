@@ -1,0 +1,238 @@
+"""
+JWT Authentication Setup Guide
+================================
+
+Your JWT authentication system is now configured with:
+✅ User awareness - JWT contains user ID, username, email, name
+✅ Role awareness - JWT contains role, is_admin, is_manager flags
+✅ Tenant awareness - JWT contains tenant_id, tenant_name, schema_name
+✅ 6-hour expiry - ACCESS_TOKEN_LIFETIME = 6 hours
+
+SETUP STEPS:
+============
+
+1. Install required package (if not already installed):
+   pip install djangorestframework-simplejwt
+
+2. Create and run migrations:
+   python manage.py makemigrations
+   python manage.py migrate
+
+3. Create default roles:
+   python manage.py shell
+   
+   >>> from auth.models import Role
+   >>> Role.objects.create(name='admin', description='Administrator with full access')
+   >>> Role.objects.create(name='manager', description='Manager with limited admin access')
+   >>> Role.objects.create(name='user', description='Regular user')
+   >>> exit()
+
+4. Create a test user (via Django shell):
+   python manage.py shell
+   
+   >>> from auth.models import TenantUser, Role
+   >>> from clients.models import Client
+   >>> 
+   >>> # Get tenant and role
+   >>> tenant = Client.objects.get(schema_name='sanjay')  # or your tenant
+   >>> admin_role = Role.objects.get(name='admin')
+   >>> 
+   >>> # Create user
+   >>> user = TenantUser.objects.create_user(
+   ...     username='admin',
+   ...     email='admin@example.com',
+   ...     password='password123',
+   ...     tenant=tenant,
+   ...     role=admin_role,
+   ...     is_tenant_admin=True
+   ... )
+   >>> print(f"Created user: {user}")
+   >>> exit()
+
+
+API ENDPOINTS:
+==============
+
+1. Login (Get JWT Token):
+    POST /authentication/login/
+   
+   Request:
+   {
+       "username": "admin",
+       "password": "password123",
+       "tenant_schema": "sanjay"
+   }
+   
+   Response:
+   {
+       "access": "eyJ0eXAiOiJKV1QiLCJhbGc...",
+       "refresh": "eyJ0eXAiOiJKV1QiLCJhbGc...",
+       "user": {
+           "id": 1,
+           "username": "admin",
+           "email": "admin@example.com",
+           "role": "admin",
+           "is_admin": true,
+           "is_manager": false,
+           "is_tenant_admin": true
+       },
+       "tenant": {
+           "id": 1,
+           "name": "Sanjay",
+           "schema_name": "sanjay"
+       }
+   }
+
+2. Refresh Token:
+    POST /authentication/token/refresh/
+   
+   Request:
+   {
+       "refresh": "eyJ0eXAiOiJKV1QiLCJhbGc..."
+   }
+   
+   Response:
+   {
+       "access": "eyJ0eXAiOiJKV1QiLCJhbGc...",
+       "refresh": "eyJ0eXAiOiJKV1QiLCJhbGc..."
+   }
+
+3. Get Current User:
+    GET /authentication/me/
+   Headers: Authorization: Bearer <access_token>
+   
+   Response:
+   {
+       "user": { ... },
+       "jwt_claims": {
+           "user_id": 1,
+           "username": "admin",
+           "role": "admin",
+           "is_admin": true,
+           "tenant_id": 1,
+           "tenant_name": "Sanjay",
+           "schema_name": "sanjay"
+       }
+   }
+
+4. Logout:
+    POST /authentication/logout/
+   Headers: Authorization: Bearer <access_token>
+   
+   Request:
+   {
+       "refresh": "eyJ0eXAiOiJKV1QiLCJhbGc..."
+   }
+
+5. Register New User:
+    POST /authentication/register/
+   
+   Request:
+   {
+       "username": "newuser",
+       "email": "user@example.com",
+       "password": "password123",
+       "password_confirm": "password123",
+       "first_name": "John",
+       "last_name": "Doe",
+       "tenant_schema": "sanjay",
+       "role": 3
+   }
+
+6. Check Permissions:
+    GET /authentication/permissions/
+   Headers: Authorization: Bearer <access_token>
+
+
+JWT TOKEN PAYLOAD:
+==================
+
+When you decode the access token, it contains:
+
+{
+    "token_type": "access",
+    "exp": 1705086000,  # Expiration (6 hours from creation)
+    "iat": 1705064400,  # Issued at
+    "jti": "abc123...",  # JWT ID
+    
+    # User claims
+    "user_id": 1,
+    "username": "admin",
+    "email": "admin@example.com",
+    "first_name": "John",
+    "last_name": "Doe",
+    
+    # Role claims
+    "role": "admin",
+    "is_admin": true,
+    "is_manager": false,
+    "is_tenant_admin": true,
+    
+    # Tenant claims
+    "tenant_id": 1,
+    "tenant_name": "Sanjay",
+    "schema_name": "sanjay"
+}
+
+
+USING JWT IN REQUESTS:
+======================
+
+All authenticated endpoints require:
+
+Headers:
+Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGc...
+
+Example with curl:
+curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" http://localhost:8000/authentication/me/
+
+
+PERMISSION CLASSES:
+===================
+
+Use in your views:
+
+from auth.permissions import IsAdmin, IsManager, IsTenantAdmin, IsOwnerOrAdmin
+
+class MyView(APIView):
+    permission_classes = [IsAuthenticated, IsAdmin]  # Only admins
+    
+    def get(self, request):
+        # Access user info from JWT
+        user = request.user
+        tenant = user.tenant
+        role = user.role.name
+        
+        return Response({
+            'message': f'Hello {user.username} from {tenant.name}!',
+            'role': role
+        })
+
+
+TESTING:
+========
+
+1. Start the server:
+   python manage.py runserver
+
+2. Test login with curl:
+    curl -X POST http://localhost:8000/authentication/login/ \
+     -H "Content-Type: application/json" \
+     -d '{"username":"admin","password":"password123","tenant_schema":"sanjay"}'
+
+3. Use the access token in subsequent requests:
+   curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+    http://localhost:8000/authentication/me/
+
+
+SECURITY NOTES:
+===============
+
+1. Change SECRET_KEY in production
+2. Set DEBUG = False in production
+3. Use HTTPS in production
+4. Consider adding rate limiting
+5. Implement token blacklisting on logout
+6. Rotate tokens regularly
+7. Use strong passwords (min 8 characters)
+"""

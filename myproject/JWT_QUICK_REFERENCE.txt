@@ -1,0 +1,153 @@
+"""
+JWT QUICK REFERENCE
+===================
+
+REQUIREMENTS MET:
+✅ User Aware    - JWT contains: user_id, username, email, first_name, last_name
+✅ Role Aware    - JWT contains: role, is_admin, is_manager, is_tenant_admin
+✅ Tenant Aware  - JWT contains: tenant_id, tenant_name, schema_name
+✅ 6-Hour Expiry - ACCESS_TOKEN_LIFETIME = timedelta(hours=6)
+
+
+SETUP COMMANDS:
+===============
+1. python manage.py makemigrations
+2. python manage.py migrate
+3. python manage.py setup_jwt
+4. python manage.py create_test_user
+
+
+API ENDPOINTS:
+==============
+POST   /authentication/login/          - Login and get JWT tokens
+POST   /authentication/token/refresh/  - Refresh access token
+POST   /authentication/logout/         - Logout (blacklist token)
+POST   /authentication/register/       - Register new user
+GET    /authentication/me/             - Get current user info
+GET    /authentication/permissions/    - Check user permissions
+
+
+LOGIN REQUEST:
+==============
+POST /api/auth/login/
+{
+    "username": "admin",
+    "password": "password123",
+    "tenant_schema": "sanjay"
+}
+
+
+LOGIN RESPONSE:
+===============
+{
+    "access": "eyJ0eXAiOiJKV1Q...",    // 6-hour expiry
+    "refresh": "eyJ0eXAiOiJKV1Q...",   // 7-day expiry
+    "user": {
+        "id": 1,
+        "username": "admin",
+        "email": "admin@example.com",
+        "role": "admin",
+        "is_admin": true,
+        "is_manager": false,
+        "is_tenant_admin": true
+    },
+    "tenant": {
+        "id": 1,
+        "name": "Sanjay",
+        "schema_name": "sanjay"
+    }
+}
+
+
+JWT TOKEN CLAIMS:
+=================
+{
+    "user_id": 1,
+    "username": "admin",
+    "email": "admin@example.com",
+    "first_name": "John",
+    "last_name": "Doe",
+    "role": "admin",
+    "is_admin": true,
+    "is_manager": false,
+    "is_tenant_admin": true,
+    "tenant_id": 1,
+    "tenant_name": "Sanjay",
+    "schema_name": "sanjay",
+    "exp": 1705086000,  // 6 hours from issue time
+    "iat": 1705064400
+}
+
+
+USING JWT IN VIEWS:
+===================
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.decorators import api_view, permission_classes
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def my_view(request):
+    # Access user from JWT
+    user = request.user
+    
+    # Access tenant
+    tenant = user.tenant
+    
+    # Check role
+    if user.is_admin:
+        # Admin-only logic
+        pass
+    
+    return Response({
+        'message': f'Hello {user.username}!',
+        'tenant': tenant.name,
+        'role': user.role.name
+    })
+
+
+CUSTOM PERMISSIONS:
+===================
+from auth.permissions import IsAdmin, IsManager, IsTenantAdmin
+
+class DocumentView(APIView):
+    permission_classes = [IsAuthenticated, IsAdmin]
+    
+    def post(self, request):
+        # Only admins can access
+        pass
+
+
+ROLES:
+======
+- admin   : Full access (is_admin=True)
+- manager : Limited admin access (is_manager=True)
+- user    : Regular user access
+
+
+AUTHORIZATION HEADER:
+=====================
+Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGc...
+
+
+TEST WITH CURL:
+===============
+# Login
+curl -X POST http://localhost:8000/api/auth/login/ \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"password123","tenant_schema":"sanjay"}'
+
+# Use token
+curl -H "Authorization: Bearer YOUR_TOKEN" \
+  http://localhost:8000/api/auth/me/
+
+
+FILES CREATED:
+==============
+auth/models.py           - TenantUser, Role models
+auth/serializers.py      - JWT serializers with custom claims
+auth/views.py            - Login, logout, register views
+auth/urls.py             - Authentication URL routes
+auth/permissions.py      - Custom permission classes
+auth/admin.py            - Django admin configuration
+auth/management/         - Setup commands
+"""
